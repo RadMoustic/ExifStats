@@ -88,7 +88,7 @@ The binaries and all generated files are located in the **generated** folder
 * Add the QtCreator bin folder (ex: C:\Dev\Qt\Tools\QtCreator\bin) to the PATH variable
 * Start QtCreator and edit the settings/preferences: in "Compile and Execute" => "Default Compilation Properties" => "Default Compilation Folder" => Change it to build inside the **Generated** folder:
 ```
-  Generated/%{JS: Util.asciify("build-%{Project:Name}-%{Kit:FileSystemName}-%{BuildConfig:Name}")}
+  ./Generated/%{Asciify:%{Kit:FileSystemName}-%{BuildConfig:Name}}
 ```
 * Close QtCreator
 * Launch the Scripts/OpenQtCreator.bat
