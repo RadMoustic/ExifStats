@@ -8,9 +8,10 @@
 #include "ESUtils.h"
 
 // Qt
-#include <QQuickPaintedItem>
+#include <QQuickItem>
 #include <QImage>
 #include <QGeoCoordinate>
+#include <QSGTexture>
 
 // Stl
 #include <mutex>
@@ -27,7 +28,7 @@ class ESNetClientOriginalImageDownloadRequest;
 /********************************************************************************/
 /********************************************************************************/
 
-class ESImageViewerQuickItem : public QQuickPaintedItem
+class ESImageViewerQuickItem : public QQuickItem
 {
 	Q_OBJECT
 	QML_ELEMENT
@@ -40,7 +41,8 @@ public:
 	ESImageViewerQuickItem();
 	
 	ES_QML_PROPERTY(ImagePath, QString, mDataHasChanged = true; update();)
-	ES_QML_PROPERTY(IsUserInteracting, bool, onUserInteractingChanged();)
+
+	ES_QML_PROPERTY(DownloadOriginalRes, bool, mDataHasChanged = true; update();)
 
 	ES_QML_READ_PROPERTY(ImageRatio, float)
 	ES_QML_READ_PROPERTY(ImageWidth, float)
@@ -63,7 +65,7 @@ public:
 	Q_INVOKABLE void downloadOriginalImage(QString pImagePath, bool pHighPriority);
 	Q_INVOKABLE void cancelAllDownloadRequests();
 
-	virtual void paint(QPainter* pPainter) override;
+	virtual QSGNode* updatePaintNode(QSGNode* pOldNode, UpdatePaintNodeData* pData) override;
 
 signals:
 	/********************************** SIGNALS ***********************************/
@@ -87,11 +89,12 @@ private:
 	std::deque<QString> mOriginalDownloadRequests;
 	std::shared_ptr<ESNetClientOriginalImageDownloadRequest> mCurrentOriginalImageDownloadRequest;
 
-	QSizeF mPreviousSize;
 	bool mValid;
 	bool mDataHasChanged;
-	bool mGeometryHasChanged;
+	bool mUpdateTexture;
 	bool mHighResImageDisplayed;
+
+	static std::unique_ptr<QSGTexture> mMissingTexture;
 
 	/********************************* METHODS ***********************************/
 

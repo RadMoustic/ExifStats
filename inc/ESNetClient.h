@@ -33,21 +33,21 @@ class ESNetClientOriginalImageDownloadRequestInternal : public QObject
 signals:
 	/********************************* SIGNALS ***********************************/
 
-	void finished(const QImage& pImage);
+	void finished(const QByteArray& pImage);
 	void lastMessageChanged(ESNetClientHandler::Message pLastMessage);
 	void downloadProgress(float pProgress);
 
 private:
 	/********************************* METHODS ***********************************/
 
-	ESNetClientOriginalImageDownloadRequestInternal(const QString& pImageHash, const QString& pImageFileName);
+	ESNetClientOriginalImageDownloadRequestInternal(const QString& pImageHash, const QString& pImageFileName, bool pOriginalRes);
 	virtual ~ESNetClientOriginalImageDownloadRequestInternal() override;
 
 	void cancelRequest();
 	void process();
 	void readbytes();
 	void handleerror(QAbstractSocket::SocketError pError);
-	void finish(const QImage& pImage);
+	void finish(const QByteArray& pImage);
 
 	/******************************** ATTRIBUTES **********************************/
 
@@ -55,10 +55,11 @@ private:
 	QTcpSocket* mSocket;
 	QString mImageHash;
 	QString mImageFileName;
-	bool mAwaitingchallenge;
-	quint32 mExpectedimagesize;
+	bool mAwaitingChallenge;
+	quint32 mExpectedImageSize;
 	int mRetryCount;
 	bool mIsCancelled;
+	bool mOriginalRes;
 };
 
 /********************************************************************************/
@@ -80,9 +81,8 @@ public:
 	static void setServerAddressAndPort(QString pAddress, quint16 pPort);
 	static void setPassword(const QString& pPassword);
 	static QString getSaltedPassword();
-	static std::shared_ptr<ESNetClientOriginalImageDownloadRequest> downloadOriginalImage(const std::shared_ptr<ESImage>& pImage);
+	static std::shared_ptr<ESNetClientOriginalImageDownloadRequest> downloadHighResImage(const std::shared_ptr<ESImage>& pImage, bool pOriginalRes);
 
-	ESNetClientOriginalImageDownloadRequest(const std::shared_ptr<ESImage>& pImage);
 	virtual ~ESNetClientOriginalImageDownloadRequest() override;
 
 	void cancelRequest();
@@ -91,7 +91,8 @@ public:
 	const ESNetClientHandler::Message& getLastMessage() const;
 	const bool hasFailed() const;
 	const bool isFinished() const;
-	const QImage& getDownloadedImage() const;
+	const bool isOriginalRes() const;
+	const QByteArray& getDownloadedImage() const;
 
 	std::shared_ptr<ESImage> getImage() const;
 
@@ -107,16 +108,18 @@ signals:
 private:
 	/********************************* METHODS ***********************************/
 
-	void onInternalRequestFinished(const QImage& pImage);
+	ESNetClientOriginalImageDownloadRequest(const std::shared_ptr<ESImage>& pImage, bool pOriginalRes);
+	void onInternalRequestFinished(const QByteArray& pImage);
 	void onInternalRequestLastMessageChanged(ESNetClientHandler::Message pLastMessage);
 
 	/******************************** ATTRIBUTES **********************************/
 
 	std::weak_ptr<ESImage> mParentImage;
 	ESNetClientOriginalImageDownloadRequestInternal* mInternalRequest;
-	QImage mDownloadedImage;
+	QByteArray mDownloadedImage;
 	std::atomic_bool mIsFinished;
 	ESNetClientHandler::Message mLastMessage;
+	bool mIsOriginalRes;
 
 	static QString msServerSaltedPassword;
 	static std::mutex msActiveRequestsMutex;

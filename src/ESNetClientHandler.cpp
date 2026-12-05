@@ -103,7 +103,7 @@ void ESNetClientHandler::processReadyRead()
 		lStream.startTransaction();
 
 		uint lProtocolVersion = 0;
-		uint lRequestType = 0;
+		RequestType lRequestType = RequestNone;
 		QString lRequestedFileHash;
 		QString lRequestedFileName;
 
@@ -111,7 +111,7 @@ void ESNetClientHandler::processReadyRead()
 		if(lProtocolVersion == 1)
 		{
 			lStream >> lRequestType;
-			if(lRequestType == 1)
+			if(lRequestType != RequestNone)
 			{
 				lStream >> lRequestedFileHash;
 				lStream >> lRequestedFileName;
@@ -130,7 +130,7 @@ void ESNetClientHandler::processReadyRead()
 
 					qInfo() << "File Requested '" << lRequestedFileHash.toUtf8().toHex() << " / " << lRequestedFileName << "' by client: " << mSocket->peerAddress().toString();
 				
-					QtConcurrent::run([lSafeThis, lRequestedFileHash, lRequestedFileName, lPeerAddress = mSocket->peerAddress().toString()]()
+					QtConcurrent::run([lSafeThis, lRequestType, lRequestedFileHash, lRequestedFileName, lPeerAddress = mSocket->peerAddress().toString()]()
 						{
 							QByteArray lData;
 					
@@ -194,7 +194,7 @@ void ESNetClientHandler::processReadyRead()
 								QMetaObject::invokeMethod(lSafeThis.data(), [lSafeThis]() {lSafeThis->sendMessage(ESNetClientHandler::MsgConvertingFile); }, Qt::QueuedConnection);
 								QBuffer lBuffer(&lData);
 								lBuffer.open(QIODevice::WriteOnly);
-								if (lImage.width() > 4096 || lImage.height() > 4096)
+								if (lRequestType == ESNetClientHandler::RequestSendFile4K90 && (lImage.width() > 4096 || lImage.height() > 4096))
 								{
 									if(lImage.width() > lImage.height())
 									{

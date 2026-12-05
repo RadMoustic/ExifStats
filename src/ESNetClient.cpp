@@ -33,16 +33,17 @@ const int cMaxRequestAlive = 5;
 /********************************************************************************/
 /********************************************************************************/
 
-std::shared_ptr<ESNetClientOriginalImageDownloadRequest> ESNetClientOriginalImageDownloadRequest::downloadOriginalImage(const std::shared_ptr<ESImage>& pImage)
+std::shared_ptr<ESNetClientOriginalImageDownloadRequest> ESNetClientOriginalImageDownloadRequest::downloadHighResImage(const std::shared_ptr<ESImage>& pImage, bool pOriginalRes)
 {
 	std::shared_ptr<ESNetClientOriginalImageDownloadRequest> lRequest;
+
 	if (	!ESNetClientOriginalImageDownloadRequest::msServerAddress.isEmpty()
 		&&	ESNetClientOriginalImageDownloadRequest::msServerPort != 0
 		&&	!ESNetClientOriginalImageDownloadRequest::msServerSaltedPassword.isEmpty())
 	{
 		QThread* lThread = new QThread();
 
-		lRequest = std::make_shared<ESNetClientOriginalImageDownloadRequest>(pImage);
+		lRequest.reset(new ESNetClientOriginalImageDownloadRequest(pImage, pOriginalRes));
 		lRequest->moveToThread(lThread);
 		lRequest->mInternalRequest->moveToThread(lThread);
 
@@ -52,8 +53,10 @@ std::shared_ptr<ESNetClientOriginalImageDownloadRequest> ESNetClientOriginalImag
 
 		lThread->start();
 
-		std::lock_guard<std::mutex> lLock(msActiveRequestsMutex);
-		msActiveRequests.push_back(lRequest);
+		{
+			std::lock_guard<std::mutex> lLock(msActiveRequestsMutex);
+			msActiveRequests.push_back(lRequest);
+		}
 
 		garbageCollectRequests();
 	}
@@ -63,12 +66,13 @@ std::shared_ptr<ESNetClientOriginalImageDownloadRequest> ESNetClientOriginalImag
 
 /********************************************************************************/
 
-ESNetClientOriginalImageDownloadRequest::ESNetClientOriginalImageDownloadRequest(const std::shared_ptr<ESImage>& pImage)
+ESNetClientOriginalImageDownloadRequest::ESNetClientOriginalImageDownloadRequest(const std::shared_ptr<ESImage>& pImage, bool pOriginalRes)
 	: mParentImage(pImage)
 	, mIsFinished(false)
-	, mInternalRequest(new ESNetClientOriginalImageDownloadRequestInternal(pImage->getImageHash(), pImage->getImageFileName()))
+	, mInternalRequest(new ESNetClientOriginalImageDownloadRequestInternal(pImage->getImageHash(), pImage->getImageFileName(), pOriginalRes))
 	, mLastUsedImage(QDateTime::currentMSecsSinceEpoch())
 	, mLastMessage(ESNetClientHandler::MsgNone)
+	, mIsOriginalRes(pOriginalRes)
 {
 	QObject::connect(mInternalRequest, &ESNetClientOriginalImageDownloadRequestInternal::lastMessageChanged, this, &ESNetClientOriginalImageDownloadRequest::onInternalRequestLastMessageChanged);
 	QObject::connect(mInternalRequest, &ESNetClientOriginalImageDownloadRequestInternal::finished, this, &ESNetClientOriginalImageDownloadRequest::onInternalRequestFinished);
@@ -85,7 +89,7 @@ ESNetClientOriginalImageDownloadRequest::ESNetClientOriginalImageDownloadRequest
 
 /********************************************************************************/
 
-void ESNetClientOriginalImageDownloadRequest::onInternalRequestFinished(const QImage& pImage)
+void ESNetClientOriginalImageDownloadRequest::onInternalRequestFinished(const QByteArray& pImage)
 {
 	if(!mInternalRequest)
 	{
@@ -94,32 +98,6 @@ void ESNetClientOriginalImageDownloadRequest::onInternalRequestFinished(const QI
 	mDownloadedImage = pImage;
 	mInternalRequest = nullptr;
 	mIsFinished = true;
-
-	if(!mDownloadedImage.isNull())
-	{
-		if(std::shared_ptr<ESImage> lImage = mParentImage.lock())
-		{
-			if (lImage->getExif().mOrientation != ESExifOrientation::Unspecified && lImage->getExif().mOrientation != ESExifOrientation::UpperLeft)
-			{
-				QTransform lTransform;
-				switch (lImage->getExif().mOrientation)
-				{
-				case ESExifOrientation::UpperRight:
-					lTransform.rotate(90);
-					break;
-				case ESExifOrientation::LowerRight:
-					lTransform.rotate(180);
-					break;
-				case ESExifOrientation::LowerLeft:
-					lTransform.rotate(270);
-					break;
-				default:
-					break;
-				}
-				mDownloadedImage = mDownloadedImage.transformed(lTransform, Qt::SmoothTransformation);
-			}
-		}
-	}
 
 #ifdef QT_DEBUG
 	if (mLastMessage == ESNetClientHandler::MsgFileNotFound)
@@ -189,7 +167,14 @@ const bool ESNetClientOriginalImageDownloadRequest::isFinished() const
 
 /********************************************************************************/
 
-const QImage& ESNetClientOriginalImageDownloadRequest::getDownloadedImage() const
+const bool ESNetClientOriginalImageDownloadRequest::isOriginalRes() const
+{
+	return mIsOriginalRes;
+}
+
+/********************************************************************************/
+
+const QByteArray& ESNetClientOriginalImageDownloadRequest::getDownloadedImage() const
 {
 	return mDownloadedImage;
 }
@@ -203,15 +188,16 @@ std::shared_ptr<ESImage> ESNetClientOriginalImageDownloadRequest::getImage() con
 
 /********************************************************************************/
 
-ESNetClientOriginalImageDownloadRequestInternal::ESNetClientOriginalImageDownloadRequestInternal(const QString& pImageHash, const QString& pImageFileName)
+ESNetClientOriginalImageDownloadRequestInternal::ESNetClientOriginalImageDownloadRequestInternal(const QString& pImageHash, const QString& pImageFileName, bool pOriginalRes)
 	: mImageHash(pImageHash)
 	, mImageFileName(pImageFileName)
 	, mRetryCount(0)
 	, mIsCancelled(false)
 	, mSocket(nullptr)
-	, mAwaitingchallenge(true)
-	, mExpectedimagesize(0)
+	, mAwaitingChallenge(true)
+	, mExpectedImageSize(0)
 	, mLastMessage(ESNetClientHandler::MsgNone)
+	, mOriginalRes(pOriginalRes)
 {
 
 }
@@ -235,7 +221,7 @@ void ESNetClientOriginalImageDownloadRequestInternal::cancelRequest()
 		{
 			if (mSocket)
 				mSocket->abort();
-			finish(QImage());
+			finish(QByteArray());
 		}, Qt::QueuedConnection);
 }
 
@@ -247,7 +233,7 @@ void ESNetClientOriginalImageDownloadRequestInternal::process()
 	connect(mSocket, &QTcpSocket::readyRead, this, &ESNetClientOriginalImageDownloadRequestInternal::readbytes);
 	connect(mSocket, &QTcpSocket::errorOccurred, this, &ESNetClientOriginalImageDownloadRequestInternal::handleerror);
 
-	mAwaitingchallenge = true;
+	mAwaitingChallenge = true;
 	mSocket->connectToHost(ESNetClientOriginalImageDownloadRequest::msServerAddress, ESNetClientOriginalImageDownloadRequest::msServerPort);
 }
 
@@ -258,7 +244,7 @@ void ESNetClientOriginalImageDownloadRequestInternal::readbytes()
 	if (mIsCancelled)
 		return;
 
-	if (mAwaitingchallenge)
+	if (mAwaitingChallenge)
 	{
 		if (mSocket->bytesAvailable() < 32)
 		{
@@ -275,13 +261,12 @@ void ESNetClientOriginalImageDownloadRequestInternal::readbytes()
 		QDataStream lStream(mSocket);
 		lStream.setVersion(QDataStream::Qt_6_0);
 		uint lProtocolVersion = 1; // For futur improvements and retro compatibility
-		uint lRequestType = 1; // For futur improvements and retro compatibility
 		lStream << lProtocolVersion;
-		lStream << lRequestType;
+		lStream << uint(mOriginalRes ? ESNetClientHandler::RequestSendFileOriginalRes90 : ESNetClientHandler::RequestSendFile4K90);
 		lStream << mImageHash;
 		lStream << mImageFileName;
 
-		mAwaitingchallenge = false;
+		mAwaitingChallenge = false;
 	}
 	else if (mLastMessage != ESNetClientHandler::MsgSendingFile)
 	{
@@ -296,13 +281,13 @@ void ESNetClientOriginalImageDownloadRequestInternal::readbytes()
 		if(		mLastMessage == ESNetClientHandler::MsgFailedToOpenFile
 			||	mLastMessage == ESNetClientHandler::MsgFileNotFound)
 		{
-			finish(QImage());
+			finish(QByteArray());
 			return;
 		}
 	}
 	else
 	{
-		if (mExpectedimagesize == 0)
+		if (mExpectedImageSize == 0)
 		{
 			if (mSocket->bytesAvailable() < static_cast<qint64>(sizeof(quint32)))
 			{
@@ -310,27 +295,24 @@ void ESNetClientOriginalImageDownloadRequestInternal::readbytes()
 			}
 			QDataStream lStream(mSocket);
 			lStream.setVersion(QDataStream::Qt_6_0);
-			lStream >> mExpectedimagesize;
+			lStream >> mExpectedImageSize;
 
-			if (mExpectedimagesize == 0)
+			if (mExpectedImageSize == 0)
 			{
-				finish(QImage());
+				finish(QByteArray());
 				return;
 			}
 		}
 
-		if (mExpectedimagesize > 0)
+		if (mExpectedImageSize > 0)
 		{
-			emit downloadProgress(float(mSocket->bytesAvailable()) / float(mExpectedimagesize));
+			emit downloadProgress(float(mSocket->bytesAvailable()) / float(mExpectedImageSize));
 		}
 
-		if (mSocket->bytesAvailable() >= static_cast<qint64>(mExpectedimagesize))
+		if (mSocket->bytesAvailable() >= static_cast<qint64>(mExpectedImageSize))
 		{
-			QByteArray lData = mSocket->read(mExpectedimagesize);
-			QImage lImage;
-			lImage.loadFromData(lData, "JPG");
-
-			finish(lImage);
+			QByteArray lData = mSocket->read(mExpectedImageSize);
+			finish(lData);
 			return;
 		}
 	}
@@ -338,7 +320,7 @@ void ESNetClientOriginalImageDownloadRequestInternal::readbytes()
 
 /********************************************************************************/
 
-void ESNetClientOriginalImageDownloadRequestInternal::finish(const QImage& pImage)
+void ESNetClientOriginalImageDownloadRequestInternal::finish(const QByteArray& pImage)
 {
 	if(mSocket)
 	{
@@ -370,7 +352,7 @@ void ESNetClientOriginalImageDownloadRequestInternal::handleerror(QAbstractSocke
 	}
 	else
 	{
-		finish(QImage());
+		finish(QByteArray());
 	}
 }
 

@@ -11,9 +11,9 @@ Rectangle
 	clip: true
 	color: "black"
 
-	property alias imageViewerChild: imageViewer
+	property alias imageViewerChild: imageTexture
 	property real initialScale: 1.0
-	property real maxZoom: 15.0
+	property real maxZoom: Math.max(15, Math.max(imageTexture.mImageWidth, imageTexture.mImageHeight) / 250)
 	property bool quitFullScreenOnClose: true
 	
 	function resetView()
@@ -31,7 +31,7 @@ Rectangle
 			MainQmlBinder.mFullScreen = false;
 		}
 		imageInfo.display = false;
-		imageViewer.cancelAllDownloadRequests();
+		imageTexture.cancelAllDownloadRequests();
 	}
 	
 	function getMinMax(pSize, pScale, pOffset)
@@ -67,32 +67,43 @@ Rectangle
 		interval: 150
 	}
 	
-	ESImageViewerQuickItem
+	Item
 	{
 		id: imageViewer
 		width: imageViewerRoot.width
 		height: imageViewerRoot.height
 		transformOrigin: Item.TopLeft
-		mIsUserInteracting: dragHandler.active || pinchArea.active
-		
+
 		property real viewportRatio: width / height
-		property real fullScreenWidth: mImageRatio >= viewportRatio ? width : height * mImageRatio
-		property real fullScreenHeight: mImageRatio >= viewportRatio ? width / mImageRatio : height
+		property real fullScreenWidth: imageTexture.mImageRatio >= viewportRatio ? width : height * imageTexture.mImageRatio
+		property real fullScreenHeight: imageTexture.mImageRatio >= viewportRatio ? width / imageTexture.mImageRatio : height
 		property real imageOffsetX: (width - fullScreenWidth) / 2.0
 		property real imageOffsetY: (height - fullScreenHeight) / 2.0
 
-		onMImagePathChanged:
+		ESImageViewerQuickItem
 		{
-			imageViewerRoot.resetView();
-			imageViewer.downloadOriginalImage(imageGrid.getNextImage(mImagePath, 0), false);
-			imageViewer.downloadOriginalImage(imageGrid.getPreviousImage(mImagePath, 0), false);
-			highResLoadingState.hide = false;
+			id: imageTexture
+			
+			x: imageViewer.imageOffsetX
+			y: imageViewer.imageOffsetY
+			width: imageViewer.fullScreenWidth
+			height: imageViewer.fullScreenHeight
+			focusPolicy: Qt.NoFocus
+			
+			onMImagePathChanged:
+			{
+				imageViewerRoot.resetView();
+				imageTexture.downloadOriginalImage(imageGrid.getNextImage(mImagePath, 0), false);
+				imageTexture.downloadOriginalImage(imageGrid.getPreviousImage(mImagePath, 0), false);
+				highResLoadingState.hide = false;
+			}
 		}
 		
 		DragHandler
 		{
 			id: dragHandler
 			enabled: !pinchArea.pinch.active && !dragBlocker.running && imageViewer.scale !== 1.0
+			dragThreshold: 10/imageViewer.scale
 			xAxis.minimum: getMinMax(imageViewer.width, imageViewer.scale, imageViewer.imageOffsetX).min
 			xAxis.maximum: getMinMax(imageViewer.width, imageViewer.scale, imageViewer.imageOffsetX).max
 			yAxis.minimum: getMinMax(imageViewer.height, imageViewer.scale, imageViewer.imageOffsetY).min
@@ -179,15 +190,15 @@ Rectangle
 					var newImage = "";
 					if (diffX < 0)
 					{
-						newImage = imageGrid.getNextImage(imageViewer.mImagePath, 5);
+						newImage = imageGrid.getNextImage(imageTexture.mImagePath, 5);
 					}
 					else
 					{
-						newImage = imageGrid.getPreviousImage(imageViewer.mImagePath, 5);
+						newImage = imageGrid.getPreviousImage(imageTexture.mImagePath, 5);
 					}
 					if(newImage != "")
 					{
-						imageViewer.mImagePath = newImage;
+						imageTexture.mImagePath = newImage;
 					}
 				}
 				else if (Math.abs(diffY) > swipeThreshold)
@@ -235,7 +246,7 @@ Rectangle
 		Label
 		{
 			width: parent.width
-			text: "Path: " + imageViewer.mImagePath
+			text: "Path: " + imageTexture.mImagePath
 			elide: Text.ElideLeft
 			wrapMode: Text.NoWrap
 		}
@@ -245,19 +256,19 @@ Rectangle
 			id: imageInfoMainLayout
 			clip: true
 			Label{text: "" }
-			Label {	text: "Width: " + imageViewer.mImageWidth }
-			Label {	text: "Height: " + imageViewer.mImageHeight }
-			Label {	text: "Ratio: " + imageViewer.mImageRatio.toFixed(2) }
-			Label {	text: "Camera: " + imageViewer.mCameraModel }
-			Label {	text: "Lens: " + imageViewer.mLensModel }
-			Label {	text: "Date/Time: " + imageViewer.mDateTime }
-			Label {	text: "Shutter Speed: " + (imageViewer.mShutterSpeedValue < 1.0 ? (1/imageViewer.mShutterSpeedValue).toFixed(0) : "1/" + imageViewer.mShutterSpeedValue) + "s" }
-			Label {	text: "Aperture: " + imageViewer.mFNumber.toFixed(2) }
-			Label {	text: "GeoLocation: " + imageViewer.mGeoLocation }
-			Label {	text: "Focal Length: " + imageViewer.mFocalLength }
-			Label {	text: "Focal Length 35mm equiv: " + imageViewer.mFocalLengthIn35mm }
-			Label {	text: "Orientation: " + imageViewer.mOrientation }
-			Label {	text: "ISO: " + imageViewer.mISOSpeedRatings }
+			Label {	text: "Width: " + imageTexture.mImageWidth }
+			Label {	text: "Height: " + imageTexture.mImageHeight }
+			Label {	text: "Ratio: " + imageTexture.mImageRatio.toFixed(2) }
+			Label {	text: "Camera: " + imageTexture.mCameraModel }
+			Label {	text: "Lens: " + imageTexture.mLensModel }
+			Label {	text: "Date/Time: " + imageTexture.mDateTime }
+			Label {	text: "Shutter Speed: " + (imageTexture.mShutterSpeedValue < 1.0 ? (1/imageTexture.mShutterSpeedValue).toFixed(0) : "1/" + imageTexture.mShutterSpeedValue) + "s" }
+			Label {	text: "Aperture: " + imageTexture.mFNumber.toFixed(2) }
+			Label {	text: "GeoLocation: " + imageTexture.mGeoLocation }
+			Label {	text: "Focal Length: " + imageTexture.mFocalLength }
+			Label {	text: "Focal Length 35mm equiv: " + imageTexture.mFocalLengthIn35mm }
+			Label {	text: "Orientation: " + imageTexture.mOrientation }
+			Label {	text: "ISO: " + imageTexture.mISOSpeedRatings }
 		}
 		
 		MouseArea 
@@ -298,6 +309,20 @@ Rectangle
 		}
 	}
 	
+	CheckBox
+	{
+		id: originalResDownloadCheckbox
+		checked: false
+		text: "HQ"
+		anchors.bottom: parent.bottom
+		
+		onCheckedChanged:
+		{
+			imageTexture.cancelAllDownloadRequests();
+			imageTexture.mDownloadOriginalRes = originalResDownloadCheckbox.checked;
+		}
+	}
+	
 	function isError(pStep)
 	{
 		return pStep >= 10 || pStep == -1;
@@ -329,10 +354,10 @@ Rectangle
 		height: 20
 		property bool hide: false
 		
-		visible: !hide && imageViewer.mHighResImageStep >= -1
-		statusColor: getHighResImageStepColor(imageViewer.mHighResImageStep)
-		loading: imageViewer.mHighResImageStep >= 0 && imageViewer.mHighResImageStep < 3
-		progress: imageViewer.mHighResImageDownloadProgress
+		visible: !hide && imageTexture.mHighResImageStep >= -1
+		statusColor: getHighResImageStepColor(imageTexture.mHighResImageStep)
+		loading: imageTexture.mHighResImageStep >= 0 && imageTexture.mHighResImageStep < 3
+		progress: imageTexture.mHighResImageDownloadProgress
 		
 		MouseArea 
 		{

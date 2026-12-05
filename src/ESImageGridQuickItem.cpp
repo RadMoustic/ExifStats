@@ -17,7 +17,7 @@
 
 /********************************************************************************/
 
-#if defined(Q_OS_ANDROID) || defined(EXIFSTATS_READONLY)
+#if defined(Q_OS_ANDROID)
 constexpr int cMaxDisplayedImages = 64;
 #else
 constexpr int cMaxDisplayedImages = 512;

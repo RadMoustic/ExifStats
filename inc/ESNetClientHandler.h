@@ -40,6 +40,13 @@ public:
 		MsgErrorCount,
 	};
 
+	enum RequestType : uint
+	{
+		RequestNone = 0,
+		RequestSendFile4K90 = 1,
+		RequestSendFileOriginalRes90 = 2,
+	};
+
 	/********************************* METHODS ***********************************/
 
 	explicit ESNetClientHandler(qintptr pSocketDescriptor, ESNetServer* pParent);

@@ -112,7 +112,7 @@ int main(int argc, char* argv[])
 	lApp.setApplicationName("ExifStats");
 	lApp.setWindowIcon(QIcon(":/Images/ExifStats.ico"));
 
-	QImageReader::setAllocationLimit(512);
+	QImageReader::setAllocationLimit(1024);
 
 #ifdef Q_OS_ANDROID
 	QTimer lMemoryUsageLogger;

@@ -8,19 +8,33 @@
 // Qt
 #include <QPainter>
 #include <QtConcurrent>
+#include <QSGSimpleTextureNode>
+
+/********************************************************************************/
+
+/*static*/ std::unique_ptr<QSGTexture> ESImageViewerQuickItem::mMissingTexture;
 
 /********************************************************************************/
 
 ESImageViewerQuickItem::ESImageViewerQuickItem()
 	: mValid(false)
 	, mDataHasChanged(false)
-	, mGeometryHasChanged(false)
 	, mImageRatio(1.f)
-	, mIsUserInteracting(false)
+	, mImageWidth(-1)
+	, mImageHeight(-1)
+	, mShutterSpeedValue(-1)
+	, mFNumber(-1)
+	, mFocalLengthIn35mm(-1)
+	, mFocalLength(-1)
+	, mOrientation(-1)
+	, mISOSpeedRatings(-1)
+	, mDownloadOriginalRes(false)
 	, mHighResImageDisplayed(false)
 	, mHighResImageStep(StepNone)
 	, mHighResImageDownloadProgress(0.f)
+	, mUpdateTexture(false)
 {
+	setFlag(ItemHasContents, true);
 }
 
 /********************************************************************************/
@@ -76,14 +90,14 @@ void ESImageViewerQuickItem::startNextOriginalImageDownloadRequest()
 	mOriginalDownloadRequests.pop_front();
 
 	std::shared_ptr<ESImage> lImage = ESImageCache::getInstance().getImage(lImagePath);
-	if(lImage && (!lImage->mOriginalImageDownloadRequest || lImage->mOriginalImageDownloadRequest->hasFailed()) && !lImage->getImageHash().isEmpty())
+	if(lImage && (!lImage->mOriginalImageDownloadRequest || lImage->mOriginalImageDownloadRequest->hasFailed() || lImage->mOriginalImageDownloadRequest->isOriginalRes() != mDownloadOriginalRes) && !lImage->getImageHash().isEmpty())
 	{
 		if (lImage == mImage)
 		{
 			setHighResImageStep(StepStarted);
 			setHighResImageDownloadProgress(0.f);
 		}
-		lImage->mOriginalImageDownloadRequest = ESNetClientOriginalImageDownloadRequest::downloadOriginalImage(lImage);
+		lImage->mOriginalImageDownloadRequest = ESNetClientOriginalImageDownloadRequest::downloadHighResImage(lImage, mDownloadOriginalRes);
 		mCurrentOriginalImageDownloadRequest = lImage->mOriginalImageDownloadRequest;
 		connect(lImage->mOriginalImageDownloadRequest.get(), &ESNetClientOriginalImageDownloadRequest::lastMessageChanged, this,
 			[this, lImage](ESNetClientHandler::Message pLastMessage)
@@ -102,10 +116,13 @@ void ESImageViewerQuickItem::startNextOriginalImageDownloadRequest()
 				}
 			}, Qt::DirectConnection);
 		connect(lImage->mOriginalImageDownloadRequest.get(), &ESNetClientOriginalImageDownloadRequest::finished, this,
-			[this](const ESNetClientOriginalImageDownloadRequest& /*pRequest*/)
+			[this, lImage](const ESNetClientOriginalImageDownloadRequest& /*pRequest*/)
 			{
-				onHighResImageDownloaded();
-				mCurrentOriginalImageDownloadRequest = nullptr;
+				if (lImage == mImage)
+				{
+					onHighResImageDownloaded();
+					mCurrentOriginalImageDownloadRequest = nullptr;
+				}
 				startNextOriginalImageDownloadRequest();
 			}, Qt::QueuedConnection);
 	}
@@ -126,79 +143,86 @@ void ESImageViewerQuickItem::startNextOriginalImageDownloadRequest()
 
 /********************************************************************************/
 
-/*virtual*/ void ESImageViewerQuickItem::paint(QPainter* pPainter) /*override*/
+/*virtual*/ QSGNode* ESImageViewerQuickItem::updatePaintNode(QSGNode* pOldNode, UpdatePaintNodeData* /*pData*/) /*override*/
 {
-	mGeometryHasChanged = mPreviousSize != size();
-	mPreviousSize = size();
+	QSGSimpleTextureNode* lNode = static_cast<QSGSimpleTextureNode*>(pOldNode);
 
 	updateInternal();
 
-	if (mValid && mImage && mImage->isLoaded())
+	if (mValid && mImage && mImage->isLoaded() && mUpdateTexture)
 	{
 		// Keep refs to avoid race conditions with the image being unloaded while painting
 		std::shared_ptr<ESImage> lESImage = mImage;
 		std::shared_ptr<ESNetClientOriginalImageDownloadRequest> lRequest = lESImage->mOriginalImageDownloadRequest;
 
-		bool lHasHighResImage = lRequest && !lRequest->hasFailed() && lRequest->isFinished() && !lRequest->getDownloadedImage().isNull() && !mIsUserInteracting;
+		bool lHasHighResImage = lRequest && !lRequest->hasFailed() && lRequest->isFinished() && !lRequest->getDownloadedImage().isNull();
 		mHighResImageDisplayed = lHasHighResImage;
-		const QImage* lImage = lHasHighResImage ? &lRequest->getDownloadedImage() : lESImage->getImage().get();
-		
-		float lW = width();
-		float lH = height();
-		pPainter->fillRect(pPainter->viewport(), Qt::black);
-		float lImageRatio = float(lImage->width()) / float(lImage->height());
-		float lViewportRatio = lW / lH;
-		float lX, lY, lWidth, lHeight;
-		if (lImageRatio >= lViewportRatio)
+		QImage lDownloadedImage;
+		if (lHasHighResImage)
 		{
-			lWidth = lW;
-			lHeight = lW / lImageRatio;
-			lX = 0.f;
-			lY = (lH - lHeight) / 2.f;
+			lDownloadedImage.loadFromData(lRequest->getDownloadedImage(), "JPG");
+			if (lESImage->getExif().mOrientation != ESExifOrientation::Unspecified && lESImage->getExif().mOrientation != ESExifOrientation::UpperLeft)
+			{
+				QTransform lTransform;
+				switch (lESImage->getExif().mOrientation)
+				{
+				case ESExifOrientation::UpperRight:
+					lTransform.rotate(90);
+					break;
+				case ESExifOrientation::LowerRight:
+					lTransform.rotate(180);
+					break;
+				case ESExifOrientation::LowerLeft:
+					lTransform.rotate(270);
+					break;
+				default:
+					break;
+				}
+				lDownloadedImage = lDownloadedImage.transformed(lTransform, Qt::SmoothTransformation);
+			}
 		}
-		else
+		const QImage* lImage = lHasHighResImage ? &lDownloadedImage : lESImage->getImage().get();
+
+		if (!lNode)
 		{
-			lWidth = lH * lImageRatio;
-			lHeight = lH;
-			lX = (lW - lWidth) / 2.f;
-			lY = 0.f;
+			lNode = new QSGSimpleTextureNode();
 		}
-		pPainter->setRenderHint(QPainter::SmoothPixmapTransform);
-		pPainter->drawImage(QRectF(lX, lY, lWidth, lHeight), *lImage);
+
+		QSGTexture* lTexture = window()->createTextureFromImage(*lImage, QQuickWindow::TextureHasMipmaps);
+		lTexture->setFiltering(QSGTexture::Linear);
+		lTexture->setMipmapFiltering(QSGTexture::Linear);
+		lNode->setTexture(lTexture);
+		lNode->setOwnsTexture(true);
+
+		mUpdateTexture = false;
 	}
-}
-
-/********************************************************************************/
-
-void ESImageViewerQuickItem::onUserInteractingChanged()
-{
-	if(!mIsUserInteracting)
+	else if (!lNode)
 	{
-		if (textureSize() != QSize(4096, 4096))
+		if (!mMissingTexture)
 		{
-			setTextureSize(QSize(4096, 4096));
-			update();
+			QImage lImage(20,20, QImage::Format_RGB888);
+			lImage.fill(Qt::gray);
+			mMissingTexture.reset(window()->createTextureFromImage(lImage));
 		}
-		else if (!mHighResImageDisplayed)
-		{
-			update();
-		}
+		lNode = new QSGSimpleTextureNode();
+		lNode->setTexture(mMissingTexture.get());
+		lNode->setOwnsTexture(false);
 	}
+
+	lNode->setRect(boundingRect());
+	return lNode;
 }
 
 /********************************************************************************/
 
 void ESImageViewerQuickItem::onHighResImageDownloaded()
 {
-	if (!mIsUserInteracting)
-	{
-		if(mImage->mOriginalImageDownloadRequest && !mImage->mOriginalImageDownloadRequest->getDownloadedImage().isNull())
-			setHighResImageStep(StepFinished);
-		setTextureSize(QSize(4096, 4096));
-		update();
-	}
-}
+	if(mImage->mOriginalImageDownloadRequest && !mImage->mOriginalImageDownloadRequest->getDownloadedImage().isNull())
+		setHighResImageStep(StepFinished);
 
+	mDataHasChanged = true;
+	update();
+}
 /********************************************************************************/
 
 void ESImageViewerQuickItem::updateInternal()
@@ -222,6 +246,8 @@ void ESImageViewerQuickItem::updateInternal()
 		if(mImage)
 		{
 			mHighResImageDisplayed = false;
+			if(mImage->mOriginalImageDownloadRequest &&mImage->mOriginalImageDownloadRequest->isOriginalRes() != mDownloadOriginalRes)
+				mImage->mOriginalImageDownloadRequest.reset();
 			if (mImage->mOriginalImageDownloadRequest && !mImage->mOriginalImageDownloadRequest->getDownloadedImage().isNull())
 				setHighResImageStep(StepFinished);
 			else if(mImage->getImageHash().isEmpty())
@@ -262,8 +288,9 @@ void ESImageViewerQuickItem::updateInternal()
 		{
 			update();
 		});
+
+		mUpdateTexture = true;
 	}
 
 	mDataHasChanged = false;
-	mGeometryHasChanged = false;
 }
