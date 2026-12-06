@@ -19,6 +19,11 @@ ESImageGridQuickItem
 
 	mTargetImageSize: imageGrid.width / Math.min(maxGridCol, Math.floor(gridCol))
 	mImageSize: mTargetImageSize
+	
+	onFullScreenChanged:
+	{
+		MainQmlBinder.mFullScreen = imageGrid.fullScreen;
+	}
 		
 	onOrientationChanged:
 	{
@@ -101,6 +106,7 @@ ESImageGridQuickItem
 			text: "Center in Map"
 			onTriggered:
 			{
+				imageGrid.fullScreen = false;
 				mapItem.mapChild.center = galleryMenu.selectedImageGeoCoord;
 				mapItem.mapChild.zoomLevel = 14;
 				mapItem.mapDotsChild.refresh();
@@ -114,6 +120,7 @@ ESImageGridQuickItem
 			enabled: centerInMapMenuItem.enabled
 			onTriggered:
 			{
+				imageGrid.fullScreen = false;
 				mapItem.mapChild.center = galleryMenu.selectedImageGeoCoord;
 				mapItem.mapDotsChild.refresh();
 				imageGrid.mapShowAndFocusFunction();
@@ -354,8 +361,7 @@ ESImageGridQuickItem
 
 		onReleased:
 		{
-			MainQmlBinder.mFullScreen = !MainQmlBinder.mFullScreen;
-			imageGrid.fullScreen = MainQmlBinder.mFullScreen;
+			imageGrid.fullScreen = !imageGrid.fullScreen;
 		}
 	}
 }

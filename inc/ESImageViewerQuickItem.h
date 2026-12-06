@@ -41,8 +41,7 @@ public:
 	ESImageViewerQuickItem();
 	
 	ES_QML_PROPERTY(ImagePath, QString, mDataHasChanged = true; update();)
-
-	ES_QML_PROPERTY(DownloadOriginalRes, bool, mDataHasChanged = true; update();)
+	ES_QML_PROPERTY(DownloadOriginalRes, bool, if(mDownloadOriginalRes){ mOriginalResHasChanged = true; update(); })
 
 	ES_QML_READ_PROPERTY(ImageRatio, float)
 	ES_QML_READ_PROPERTY(ImageWidth, float)
@@ -91,8 +90,8 @@ private:
 
 	bool mValid;
 	bool mDataHasChanged;
+	bool mOriginalResHasChanged;
 	bool mUpdateTexture;
-	bool mHighResImageDisplayed;
 
 	static std::unique_ptr<QSGTexture> mMissingTexture;
 

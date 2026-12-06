@@ -19,6 +19,7 @@
 ESImageViewerQuickItem::ESImageViewerQuickItem()
 	: mValid(false)
 	, mDataHasChanged(false)
+	, mOriginalResHasChanged(false)
 	, mImageRatio(1.f)
 	, mImageWidth(-1)
 	, mImageHeight(-1)
@@ -29,7 +30,6 @@ ESImageViewerQuickItem::ESImageViewerQuickItem()
 	, mOrientation(-1)
 	, mISOSpeedRatings(-1)
 	, mDownloadOriginalRes(false)
-	, mHighResImageDisplayed(false)
 	, mHighResImageStep(StepNone)
 	, mHighResImageDownloadProgress(0.f)
 	, mUpdateTexture(false)
@@ -90,7 +90,7 @@ void ESImageViewerQuickItem::startNextOriginalImageDownloadRequest()
 	mOriginalDownloadRequests.pop_front();
 
 	std::shared_ptr<ESImage> lImage = ESImageCache::getInstance().getImage(lImagePath);
-	if(lImage && (!lImage->mOriginalImageDownloadRequest || lImage->mOriginalImageDownloadRequest->hasFailed() || lImage->mOriginalImageDownloadRequest->isOriginalRes() != mDownloadOriginalRes) && !lImage->getImageHash().isEmpty())
+	if(lImage && (!lImage->mOriginalImageDownloadRequest || lImage->mOriginalImageDownloadRequest->hasFailed() || (!lImage->mOriginalImageDownloadRequest->isOriginalRes() && mDownloadOriginalRes)) && !lImage->getImageHash().isEmpty())
 	{
 		if (lImage == mImage)
 		{
@@ -156,7 +156,6 @@ void ESImageViewerQuickItem::startNextOriginalImageDownloadRequest()
 		std::shared_ptr<ESNetClientOriginalImageDownloadRequest> lRequest = lESImage->mOriginalImageDownloadRequest;
 
 		bool lHasHighResImage = lRequest && !lRequest->hasFailed() && lRequest->isFinished() && !lRequest->getDownloadedImage().isNull();
-		mHighResImageDisplayed = lHasHighResImage;
 		QImage lDownloadedImage;
 		if (lHasHighResImage)
 		{
@@ -232,21 +231,21 @@ void ESImageViewerQuickItem::updateInternal()
 	if(!mValid)
 		return;
 
-	if (mDataHasChanged)
+	if (mDataHasChanged || mOriginalResHasChanged)
 	{
 		std::lock_guard<std::mutex> lLock(mImageMutex);
 
-		if(mImage)
-			disconnect(mImageLoadedConnection);
-		mImage = ESImageCache::getInstance().getImage(mImagePath);
-		assert(mImage);
-
-		mHighResImageDisplayed = true;
+		if(mDataHasChanged)
+		{
+			if(mImage)
+				disconnect(mImageLoadedConnection);
+			mImage = ESImageCache::getInstance().getImage(mImagePath);
+			assert(mImage);
+		}
 
 		if(mImage)
 		{
-			mHighResImageDisplayed = false;
-			if(mImage->mOriginalImageDownloadRequest &&mImage->mOriginalImageDownloadRequest->isOriginalRes() != mDownloadOriginalRes)
+			if(mImage->mOriginalImageDownloadRequest && !mImage->mOriginalImageDownloadRequest->isOriginalRes() && mDownloadOriginalRes)
 				mImage->mOriginalImageDownloadRequest.reset();
 			if (mImage->mOriginalImageDownloadRequest && !mImage->mOriginalImageDownloadRequest->getDownloadedImage().isNull())
 				setHighResImageStep(StepFinished);
@@ -262,35 +261,39 @@ void ESImageViewerQuickItem::updateInternal()
 		if(mImage->mOriginalImageDownloadRequest)
 			mImage->mOriginalImageDownloadRequest->mLastUsedImage = QDateTime::currentMSecsSinceEpoch();
 
-		const ESUsefullExif& lExif = mImage->getExif();
-		setImageWidth(lExif.getOrientedWidth());
-		setImageHeight(lExif.getOrientedHeight());
-		setImageRatio(mImage->getRatio());
-		setCameraModel(lExif.mCameraModel.getString());
-		setLensModel(lExif.mLensModel.getString());
-		setDateTime(QDateTime::fromSecsSinceEpoch(lExif.mDateTime).toString("yyyy/MM/dd hh:mm:ss"));
-		setShutterSpeedValue(lExif.mShutterSpeedValue);
-		setFNumber(lExif.mFNumber);
-		if(lExif.mGeoLocationGuessed)
-			setGeoLocation(QGeoCoordinate(0,0));
-		else
-			setGeoLocation(QGeoCoordinate(lExif.mGeoLocation.mLatitude, lExif.mGeoLocation.mLongitude));
-		setFocalLengthIn35mm(lExif.mFocalLengthIn35mm);
-		setFocalLength(lExif.mFocalLength);
-		setOrientation(lExif.mOrientation);
-		setISOSpeedRatings(lExif.mISOSpeedRatings);
-
-		mImage->updateLastUsed();
-		if (!mImage->isLoaded() && !mImage->isLoading())
-			mImage->loadImage();
-		update();
-		mImageLoadedConnection = connect(mImage.get(), &ESImage::imageLoadedOrCanceled, this, [this]()
+		if(mDataHasChanged)
 		{
-			update();
-		});
+			const ESUsefullExif& lExif = mImage->getExif();
+			setImageWidth(lExif.getOrientedWidth());
+			setImageHeight(lExif.getOrientedHeight());
+			setImageRatio(mImage->getRatio());
+			setCameraModel(lExif.mCameraModel.getString());
+			setLensModel(lExif.mLensModel.getString());
+			setDateTime(QDateTime::fromSecsSinceEpoch(lExif.mDateTime).toString("yyyy/MM/dd hh:mm:ss"));
+			setShutterSpeedValue(lExif.mShutterSpeedValue);
+			setFNumber(lExif.mFNumber);
+			if(lExif.mGeoLocationGuessed)
+				setGeoLocation(QGeoCoordinate(0,0));
+			else
+				setGeoLocation(QGeoCoordinate(lExif.mGeoLocation.mLatitude, lExif.mGeoLocation.mLongitude));
+			setFocalLengthIn35mm(lExif.mFocalLengthIn35mm);
+			setFocalLength(lExif.mFocalLength);
+			setOrientation(lExif.mOrientation);
+			setISOSpeedRatings(lExif.mISOSpeedRatings);
 
-		mUpdateTexture = true;
+			mImage->updateLastUsed();
+			if (!mImage->isLoaded() && !mImage->isLoading())
+				mImage->loadImage();
+			update();
+			mImageLoadedConnection = connect(mImage.get(), &ESImage::imageLoadedOrCanceled, this, [this]()
+			{
+				update();
+			});
+
+			mUpdateTexture = true;
+		}
 	}
 
 	mDataHasChanged = false;
+	mOriginalResHasChanged = false;
 }

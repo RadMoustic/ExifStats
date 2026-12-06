@@ -1550,17 +1550,17 @@ QStringList ESQmlBinder::getFiltersPresets() const
 {
 	QStringList lResult;
 	QDir lDir(getPresetsFolderPath());
-	if (!lDir.exists())
-		return lResult;
-	QStringList lPresetFiles = lDir.entryList(QStringList() << QString("*.%1").arg(scPresetExtension), QDir::Files);
-	for (const QString& lPresetFile : lPresetFiles)
+	if (lDir.exists())
 	{
-		QString lPresetName = lPresetFile.left(lPresetFile.size() - QString(scPresetExtension).size() - 1);
-		if (lPresetName == scDefaultPresetName)
-			continue;
-		lResult.push_back(lPresetName);
+		QStringList lPresetFiles = lDir.entryList(QStringList() << QString("*.%1").arg(scPresetExtension), QDir::Files);
+		for (const QString& lPresetFile : lPresetFiles)
+		{
+			QString lPresetName = lPresetFile.left(lPresetFile.size() - QString(scPresetExtension).size() - 1);
+			if (lPresetName == scDefaultPresetName)
+				continue;
+			lResult.push_back(lPresetName);
+		}
 	}
-
 #ifdef Q_OS_ANDROID
 	openArchiveZip();
 	if (mArchiveZip)

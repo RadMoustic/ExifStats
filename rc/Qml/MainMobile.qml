@@ -125,7 +125,7 @@ Pane
 		settings.setValue("theme", mainWindow.Material.theme === Material.Dark ? "Dark" : "Light");
 		settings.setValue("imageGridYOffset", imageGrid.flickableChild.contentY);
 		settings.setValue("imageGridCol", imageGrid.gridCol);
-		MainQmlBinder.saveDefaultFilters();
+		//MainQmlBinder.saveDefaultFilters();
 	}
 	
 	Component.onCompleted:
