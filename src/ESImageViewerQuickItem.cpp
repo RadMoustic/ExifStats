@@ -51,8 +51,11 @@ void ESImageViewerQuickItem::downloadOriginalImage(QString pImagePath, bool pHig
 
 		if (pHighPriority)
 		{
-			if(mCurrentOriginalImageDownloadRequest)
+			if (mCurrentOriginalImageDownloadRequest)
 			{
+				// Postpone the current request
+				mOriginalDownloadRequests.push_front(mCurrentOriginalImageDownloadRequest->getImage()->getImagePath());
+
 				mCurrentOriginalImageDownloadRequest->cancelRequest();
 				mCurrentOriginalImageDownloadRequest = nullptr;
 			}
@@ -63,7 +66,9 @@ void ESImageViewerQuickItem::downloadOriginalImage(QString pImagePath, bool pHig
 		{
 			mOriginalDownloadRequests.push_back(pImagePath);
 		}
-		startNextOriginalImageDownloadRequest();
+
+		if(!mCurrentOriginalImageDownloadRequest)
+			startNextOriginalImageDownloadRequest();
 	}
 }
 
@@ -119,10 +124,9 @@ void ESImageViewerQuickItem::startNextOriginalImageDownloadRequest()
 			[this, lImage](const ESNetClientOriginalImageDownloadRequest& /*pRequest*/)
 			{
 				if (lImage == mImage)
-				{
 					onHighResImageDownloaded();
-					mCurrentOriginalImageDownloadRequest = nullptr;
-				}
+
+				mCurrentOriginalImageDownloadRequest = nullptr;
 				startNextOriginalImageDownloadRequest();
 			}, Qt::QueuedConnection);
 	}
@@ -217,10 +221,12 @@ void ESImageViewerQuickItem::startNextOriginalImageDownloadRequest()
 void ESImageViewerQuickItem::onHighResImageDownloaded()
 {
 	if(mImage->mOriginalImageDownloadRequest && !mImage->mOriginalImageDownloadRequest->getDownloadedImage().isNull())
+	{
 		setHighResImageStep(StepFinished);
 
-	mDataHasChanged = true;
-	update();
+		mDataHasChanged = true;
+		update();
+	}
 }
 /********************************************************************************/
 

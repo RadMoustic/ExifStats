@@ -20,7 +20,7 @@
 
 const int cMaxRetries = 3;
 const int cRetryDelayMs = 1000;
-const int cMaxRequestAlive = 5;
+const int cMaxRequestAlive = 10;
 
 /*static*/ QString ESNetClientOriginalImageDownloadRequest::msServerSaltedPassword;
 /*static*/ QString ESNetClientOriginalImageDownloadRequest::msServerAddress;

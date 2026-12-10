@@ -61,6 +61,20 @@ Rectangle
 		}
 	}
 	
+	function showUIOverlay()
+	{
+		uiOverlay.opacity = 1;
+		hideOverlay.restart();
+	}
+	
+	onVisibleChanged:
+	{
+		if(visible)
+		{
+			showUIOverlay();
+		}
+	}
+	
 	Timer
 	{
 		id: dragBlocker
@@ -90,12 +104,32 @@ Rectangle
 			height: imageViewer.fullScreenHeight
 			focusPolicy: Qt.NoFocus
 			
+			Timer
+			{
+				id: loadPreviousAndNextHighResImagesTimer
+				interval: 100
+				repeat: false
+				onTriggered:
+				{
+					var nextImage = imageTexture.mImagePath;
+					var previousImage = imageTexture.mImagePath;
+					
+					for (let i = 0; i < 2; ++i)
+					{
+						nextImage = imageGrid.getNextImage(nextImage, 1);
+						previousImage = imageGrid.getPreviousImage(previousImage, 1);
+						
+						imageTexture.downloadOriginalImage(nextImage, false);
+						imageTexture.downloadOriginalImage(previousImage, false);
+					}
+				}
+			}
+
 			onMImagePathChanged:
 			{
 				imageViewerRoot.resetView();
-				imageTexture.downloadOriginalImage(imageGrid.getNextImage(mImagePath, 0), false);
-				imageTexture.downloadOriginalImage(imageGrid.getPreviousImage(mImagePath, 0), false);
 				highResLoadingState.hide = false;
+				loadPreviousAndNextHighResImagesTimer.restart();
 			}
 		}
 		
@@ -169,7 +203,7 @@ Rectangle
 		{
 			anchors.fill: parent
 			
-			enabled: imageViewer.scale === 1.0
+			enabled: true
 			property int swipeThreshold: 80
 			property int startX: 0
 			property int startY: 0
@@ -184,33 +218,47 @@ Rectangle
 			{
 				var diffX = pMouse.x - startX;
 				var diffY = pMouse.y - startY;
-
-				if (Math.abs(diffX) > swipeThreshold)
+				
+				if(imageViewer.scale === 1.0)
 				{
-					var newImage = "";
-					if (diffX < 0)
+					if (Math.abs(diffX) > swipeThreshold)
 					{
-						newImage = imageGrid.getNextImage(imageTexture.mImagePath, 5);
+						var newImage = "";
+						if (diffX < 0)
+						{
+							newImage = imageGrid.getNextImage(imageTexture.mImagePath, 5);
+						}
+						else
+						{
+							newImage = imageGrid.getPreviousImage(imageTexture.mImagePath, 5);
+						}
+						if(newImage != "")
+						{
+							imageTexture.mImagePath = newImage;
+						}
 					}
-					else
+					else if (Math.abs(diffY) > swipeThreshold)
 					{
-						newImage = imageGrid.getPreviousImage(imageTexture.mImagePath, 5);
+						if(diffY < 0)
+						{
+							imageInfo.display = true;
+						}
 					}
-					if(newImage != "")
+					else if (Math.abs(diffX) < 20 && Math.abs(diffY) < 20)
 					{
-						imageTexture.mImagePath = newImage;
+						if(uiOverlay.opacity < 0.5)
+						{
+							showUIOverlay();
+						}
+						else
+						{
+							closeView();
+						}
 					}
 				}
-				else if (Math.abs(diffY) > swipeThreshold)
+				else
 				{
-					if(diffY < 0)
-					{
-						imageInfo.display = true;
-					}
-				}
-				else if (Math.abs(diffX) < 20 && Math.abs(diffY) < 20)
-				{
-					closeView();
+					showUIOverlay();
 				}
 			}
 		}
@@ -280,46 +328,73 @@ Rectangle
 			}
 		}
 	}
-
-	ContrastedButton
+	
+	Timer
 	{
-		id: closeButton
-		text: "X"
-		anchors.top: parent.top
-		anchors.right: parent.right
-		anchors.margins: 15
-		
-		onReleased:
+		id: hideOverlay
+		interval: 5000
+		repeat: false
+		onTriggered:
 		{
-			closeView();
+			uiOverlay.opacity = 0;
 		}
 	}
 	
-	ContrastedButton
+	Item
 	{
-		id: infoButton
-		text: "i"
-		anchors.bottom: parent.bottom
-		anchors.right: parent.right
-		anchors.margins: 15
+		id: uiOverlay
+		anchors.fill: parent
+		opacity: 1
 		
-		onReleased:
+		Behavior on opacity
 		{
-			imageInfo.display = !imageInfo.display;
+			NumberAnimation
+			{ 
+				duration: 300 
+				easing.type: Easing.InOutQuad 
+			}
 		}
-	}
-	
-	CheckBox
-	{
-		id: originalResDownloadCheckbox
-		checked: false
-		text: "HQ"
-		anchors.bottom: parent.bottom
 		
-		onCheckedChanged:
+		ContrastedButton
 		{
-			imageTexture.cancelAllDownloadRequests();
-			imageTexture.mDownloadOriginalRes = originalResDownloadCheckbox.checked;
+			id: closeButton
+			text: "X"
+			anchors.top: parent.top
+			anchors.right: parent.right
+			anchors.margins: 15
+			
+			onReleased:
+			{
+				closeView();
+			}
+		}
+		
+		ContrastedButton
+		{
+			id: infoButton
+			text: "i"
+			anchors.bottom: parent.bottom
+			anchors.right: parent.right
+			anchors.margins: 15
+			
+			onReleased:
+			{
+				imageInfo.display = !imageInfo.display;
+			}
+		}
+		
+		CheckBox
+		{
+			id: originalResDownloadCheckbox
+			checked: false
+			text: "HQ"
+			anchors.bottom: parent.bottom
+			
+			onCheckedChanged:
+			{
+				imageTexture.cancelAllDownloadRequests();
+				imageTexture.mDownloadOriginalRes = originalResDownloadCheckbox.checked;
+			}
 		}
 	}
 	

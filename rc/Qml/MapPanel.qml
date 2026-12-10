@@ -142,6 +142,7 @@ Item
 				updateGeoShapeFilterTimer.restart();
 			}
 		}
+		
 		DragHandler
 		{
 			id: drag
@@ -153,6 +154,7 @@ Item
 				updateGeoShapeFilterTimer.restart();
 			}
 		}
+		
 		PinchHandler
 		{
 			id: pinch
@@ -174,6 +176,13 @@ Item
 				updateGeoShapeFilterTimer.restart();
 			}
 		}
+		
+		ESMapDotsQuickItem
+		{
+			id: mapDots
+			anchors.fill: parent
+		}
+		
 		MouseArea
 		{
 			anchors.fill: parent
@@ -370,10 +379,5 @@ Item
 				}
 			}
 		}
-	}
-	ESMapDotsQuickItem
-	{
-		id: mapDots
-		anchors.fill: parent
 	}
 }
