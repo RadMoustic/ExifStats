@@ -162,7 +162,7 @@ set QT_STATIC=true
 
 ### Static Compilation Troubleshot
 * tokenizers_c.lib LNK2001 __imp_strcat_s:
-Open/create the file "%USERPROFILE%\.cargo\config.toml" and add:
+Open/create the file "%USERPROFILE%/.cargo/config.toml" and add:
 ```
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
