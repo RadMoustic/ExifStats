@@ -12,6 +12,7 @@
 
 // Qt
 #include <QApplication>
+#include <QGuiApplication>
 #include <QUrl>
 #include <QMessageBox>
 #include <QFile>
@@ -55,6 +56,7 @@ ESQmlBinder::ESQmlBinder(bool pIsServer)
 	, mServerListenningLocalOnly(true)
 	, mServerListenningPort(58312)
 {
+	(void)connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &ESQmlBinder::onApplicationStateChanged);
 	(void)connect(&ESDatabase::getInstance(), &ESDatabase::dataChanged, this, 
 	[this]()
 	{
@@ -1609,4 +1611,28 @@ void ESQmlBinder::save()
 #if defined(IMAGETAGGER_ENABLE) && defined(HNSWLIB_ENABLED)
 	mTagsFilter.saveHnswIndex();
 #endif // defined(IMAGETAGGER_ENABLE) && defined(HNSWLIB_ENABLED)
+}
+
+/********************************************************************************/
+
+void ESQmlBinder::onApplicationStateChanged(Qt::ApplicationState pState)
+{
+	switch (pState)
+	{
+	case Qt::ApplicationHidden:
+	case Qt::ApplicationSuspended:
+#ifdef Q_OS_ANDROID
+		ESImageCache::getInstance().stopAndCancelAllLoadings();
+		ESImageCache::getInstance().unloadAllImages();
+		ESNetClientOriginalImageDownloadRequest::garbageCollectRequests(true);
+#endif // Q_OS_ANDROID
+		break;
+
+	case Qt::ApplicationActive:
+		
+		break;
+
+	default:
+		break;
+	}
 }

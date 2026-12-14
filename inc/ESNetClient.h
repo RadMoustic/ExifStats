@@ -96,7 +96,7 @@ public:
 
 	std::shared_ptr<ESImage> getImage() const;
 
-	static void garbageCollectRequests();
+	static void garbageCollectRequests(bool pClearAll = false);
 
 signals:
 	/********************************* SIGNALS ***********************************/

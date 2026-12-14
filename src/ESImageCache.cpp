@@ -273,6 +273,15 @@ void ESImageCache::unloadUnusedImages()
 
 /********************************************************************************/
 
+void ESImageCache::unloadAllImages()
+{
+	std::shared_lock<std::shared_mutex> lImagesLock(mImagesMutex);
+	for (const auto& [lImagePath, lImage] : mImages)
+		lImage->unloadImage();
+}
+
+/********************************************************************************/
+
 /*virtual*/ void ESImageCache::internalLoadImage(const std::shared_ptr<ESImage>& pImage, std::atomic_int32_t& pNumAsyncTaskStarted) /*override*/
 {
 	++pNumAsyncTaskStarted;

@@ -38,6 +38,7 @@ public:
 	void resetSearchSimilarityScores();
 	std::shared_ptr<ESImage> getImage(ESStringId pImagePath);
 	virtual void stopAndCancelAllLoadings() override;
+	void unloadAllImages();
 
 #ifdef QT_DEBUG
 	void printImageDebugInfo(const std::shared_ptr<ESImage>& pImage);

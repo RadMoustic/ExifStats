@@ -378,6 +378,7 @@ private:
 	QString getPresetsFolderPath() const;
 	QString getPresetFilePathPath(const QString& pPresetName) const;
 	void onTaggingProgress(int pLoadedCount, int pLoadingCount);
+	void onApplicationStateChanged(Qt::ApplicationState pState);
 	bool extractZip(const std::vector<QString>& pSplittedZipFiles, const QString& pOutputDir, std::function<void(float)> pProgressCallback);
 #ifdef Q_OS_ANDROID
 	void openArchiveZip() const;

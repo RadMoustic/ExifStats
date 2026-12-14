@@ -358,13 +358,13 @@ void ESNetClientOriginalImageDownloadRequestInternal::handleerror(QAbstractSocke
 
 /********************************************************************************/
 
-/*static*/ void ESNetClientOriginalImageDownloadRequest::garbageCollectRequests()
+/*static*/ void ESNetClientOriginalImageDownloadRequest::garbageCollectRequests(bool pClearAll)
 {
-	// Singleshot to avoid mutex
-	QTimer::singleShot(0, []()
+	auto lGarbageCollect = [pClearAll]()
 		{
 			std::lock_guard<std::mutex> lLock(msActiveRequestsMutex);
-			if (msActiveRequests.size() > cMaxRequestAlive)
+			int lMaxRequestAlive = pClearAll ? 0 : cMaxRequestAlive;
+			if (msActiveRequests.size() > lMaxRequestAlive)
 			{
 				std::sort(msActiveRequests.begin(), msActiveRequests.end(), [](const std::weak_ptr<ESNetClientOriginalImageDownloadRequest>& a, const std::weak_ptr<ESNetClientOriginalImageDownloadRequest>& b)
 					{
@@ -374,17 +374,23 @@ void ESNetClientOriginalImageDownloadRequestInternal::handleerror(QAbstractSocke
 						if (!lLockB) return true;
 						return lLockA->mLastUsedImage > lLockB->mLastUsedImage;
 					});
-			
-				for(int i = cMaxRequestAlive; i < static_cast<int>(msActiveRequests.size()); ++i)
+
+				for (int i = lMaxRequestAlive; i < static_cast<int>(msActiveRequests.size()); ++i)
 				{
 					if (std::shared_ptr<ESNetClientOriginalImageDownloadRequest> lRequest = msActiveRequests[i].lock())
 					{
 						lRequest->getImage()->mOriginalImageDownloadRequest = nullptr;
 					}
 				}
-				msActiveRequests.erase(msActiveRequests.begin() + cMaxRequestAlive, msActiveRequests.end());
+				msActiveRequests.erase(msActiveRequests.begin() + lMaxRequestAlive, msActiveRequests.end());
 			}
-		});
+		};
+
+	// Singleshot to avoid mutex
+	if (pClearAll)
+		lGarbageCollect();
+	else
+		QTimer::singleShot(0, lGarbageCollect);
 }
 
 /********************************************************************************/
