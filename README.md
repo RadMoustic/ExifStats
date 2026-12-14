@@ -34,7 +34,7 @@ Download and extract the CustomizeQML.zip into the same directory as ExifStats.e
 * Requirements
   * Visual Studio 2022
   * CMake 3.10
-  * Download and install Qt6.11.1 https://doc.qt.io/qt-6/get-and-install-qt.html
+  * Download and install Qt6.11.3 https://doc.qt.io/qt-6/get-and-install-qt.html
     * MSVC 2022 64-bit
     * Sources
     * Qt Debug Information Files
@@ -117,8 +117,8 @@ If you want to use the Heif and Turbojpeg plugins, you will need to install the 
 ```
 vcpkg install libheif:x64-windows
 vcpkg install libheif:x64-windows-static
-vcpkg install libjpeg-turbo:x64-windows
-vcpkg install libjpeg-turbo:x64-windows-static
+vcpkg install libjpeg-turbo[turbojpeg]:x64-windows
+vcpkg install libjpeg-turbo[turbojpeg]:x64-windows-static
 ```
 Then you need to set the following env var in **User.Setup.bat**:
 ```
@@ -162,7 +162,7 @@ set QT_STATIC=true
 
 ### Static Compilation Troubleshot
 * tokenizers_c.lib LNK2001 __imp_strcat_s:
-Open/create the file "%USERPROFILE%\.cargo\config.toml" and add:
+Open/create the file "%USERPROFILE%/.cargo/config.toml" and add:
 ```
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
