@@ -167,7 +167,7 @@ if(IMAGETAGGER_ENABLE)
 		set(IMAGETAGGER_LIBS ${ONNXRUNTIME_LIBS_PATH}/libonnxruntime.so tokenizers_cpp)
 	else()
 		set(IMAGETAGGER_INCLUDE_DIRS ${EXTERNALS_DIR}/onnxruntime/include ${TOKENZIER_CPP_PATH}/include)
-		set(IMAGETAGGER_LIBS ${EXTERNALS_DIR}/onnxruntime/lib/onnxruntime.lib tokenizers_cpp)
+		set(IMAGETAGGER_LIBS ${EXTERNALS_DIR}/onnxruntime/lib/onnxruntime.lib tokenizers_cpp Synchronization.lib)
 	endif()
 	
 	list(APPEND CPP_DEFINES ONNX_ENABLED IMAGETAGGER_ENABLE ORT_NO_EXCEPTIONS)
