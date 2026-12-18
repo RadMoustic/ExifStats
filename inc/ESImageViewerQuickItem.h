@@ -63,6 +63,7 @@ public:
 
 	Q_INVOKABLE void downloadOriginalImage(QString pImagePath, bool pHighPriority);
 	Q_INVOKABLE void cancelAllDownloadRequests();
+	Q_INVOKABLE void copyImageToClipboard();
 
 	virtual QSGNode* updatePaintNode(QSGNode* pOldNode, UpdatePaintNodeData* pData) override;
 
@@ -101,5 +102,6 @@ private:
 	void onUserInteractingChanged();
 	void onHighResImageDownloaded();
 	void startNextOriginalImageDownloadRequest();
+	QImage loadDownloadedImage(std::shared_ptr<ESImage> pImage);
 };
 

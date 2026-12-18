@@ -371,9 +371,24 @@ Rectangle
 		
 		ContrastedButton
 		{
+			id: copyButton
+			text: "Copy"
+			implicitWidth: 80
+			anchors.bottom: parent.bottom
+			anchors.right: parent.right
+			anchors.margins: 15
+			
+			onReleased:
+			{
+				imageTexture.copyImageToClipboard();
+			}
+		}
+		
+		ContrastedButton
+		{
 			id: infoButton
 			text: "i"
-			anchors.bottom: parent.bottom
+			anchors.bottom: copyButton.top
 			anchors.right: parent.right
 			anchors.margins: 15
 			

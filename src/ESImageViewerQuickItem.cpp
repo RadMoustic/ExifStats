@@ -9,10 +9,191 @@
 #include <QPainter>
 #include <QtConcurrent>
 #include <QSGSimpleTextureNode>
+#ifdef Q_OS_ANDROID
+#include <QJniEnvironment>
+#include <QJniObject>
+#endif // Q_OS_ANDROID
+#include <QStandardPaths>
 
 /********************************************************************************/
 
 /*static*/ std::unique_ptr<QSGTexture> ESImageViewerQuickItem::mMissingTexture;
+
+/********************************************************************************/
+
+#ifdef Q_OS_ANDROID
+
+namespace
+{
+
+	constexpr const char* cProviderSuffix = ".qtprovider";
+	constexpr jint cFlagGrantReadUriPermission = 1;
+
+}
+
+void cleanupOldClipboardFiles(const QString& pDirPath, const QString& pKeepFileName)
+{
+	QDir lDir(pDirPath);
+	const QFileInfoList lEntries = lDir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot);
+	for (const QFileInfo& lEntry : lEntries)
+	{
+		if (lEntry.fileName() != pKeepFileName)
+		{
+			QFile::remove(lEntry.absoluteFilePath());
+		}
+	}
+}
+
+bool copyJpegBytesToAndroidClipboard(const QByteArray& pJpegData)
+{
+	if (pJpegData.isEmpty())
+	{
+		qWarning() << "copyJpegBytesToAndroidClipboard: input JPEG data is empty";
+		return false;
+	}
+
+	const QString lCacheDirPath = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/clipboard");
+	QDir lDir;
+	if (!lDir.mkpath(lCacheDirPath))
+	{
+		qWarning() << "copyJpegBytesToAndroidClipboard: failed to create cache directory" << lCacheDirPath;
+		return false;
+	}
+
+	const qint64 lStamp = QDateTime::currentMSecsSinceEpoch();
+	const QString lFileName = QStringLiteral("shared_%1.jpg").arg(lStamp);
+	const QString lFilePath = lCacheDirPath + QLatin1Char('/') + lFileName;
+	QFile lOutFile(lFilePath);
+	if (!lOutFile.open(QIODevice::WriteOnly | QIODevice::Truncate))
+	{
+		qWarning() << "copyJpegBytesToAndroidClipboard: failed to open output file" << lFilePath;
+		return false;
+	}
+
+	if (lOutFile.write(pJpegData) != pJpegData.size())
+	{
+		qWarning() << "copyJpegBytesToAndroidClipboard: failed to write full JPEG data to" << lFilePath;
+		return false;
+	}
+	lOutFile.close();
+
+	cleanupOldClipboardFiles(lCacheDirPath, lFileName);
+
+	QJniObject lContext = QJniObject::callStaticObjectMethod(
+		"org/qtproject/qt/android/QtNative",
+		"activity",
+		"()Landroid/app/Activity;");
+	if (!lContext.isValid())
+	{
+		qWarning() << "copyJpegBytesToAndroidClipboard: failed to obtain Android activity context";
+		return false;
+	}
+
+	QJniObject lPackageName = lContext.callObjectMethod("getPackageName", "()Ljava/lang/String;");
+	if (!lPackageName.isValid())
+	{
+		qWarning() << "copyJpegBytesToAndroidClipboard: failed to retrieve package name";
+		return false;
+	}
+
+	const QString lAuthorityStr = lPackageName.toString() + QString::fromLatin1(cProviderSuffix);
+	QJniObject lAuthority = QJniObject::fromString(lAuthorityStr);
+	QJniObject lFile = QJniObject(
+		"java/io/File",
+		"(Ljava/lang/String;)V",
+		QJniObject::fromString(lFilePath).object());
+
+	QJniObject lUri = QJniObject::callStaticObjectMethod(
+		"androidx/core/content/FileProvider",
+		"getUriForFile",
+		"(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;",
+		lContext.object(),
+		lAuthority.object(),
+		lFile.object());
+	if (!lUri.isValid())
+	{
+		qWarning() << "copyJpegBytesToAndroidClipboard: FileProvider.getUriForFile returned invalid URI for" << lFilePath;
+		return false;
+	}
+
+	QJniObject lResolver = lContext.callObjectMethod("getContentResolver", "()Landroid/content/ContentResolver;");
+	QJniObject lLabel = QJniObject::fromString(QStringLiteral("Image"));
+	QJniObject lClipData = QJniObject::callStaticObjectMethod(
+		"android/content/ClipData",
+		"newUri",
+		"(Landroid/content/ContentResolver;Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;",
+		lResolver.object(),
+		lLabel.object(),
+		lUri.object());
+	if (!lClipData.isValid())
+	{
+		qWarning() << "copyJpegBytesToAndroidClipboard: ClipData.newUri returned invalid object";
+		return false;
+	}
+
+	lContext.callMethod< void >(
+		"grantUriPermission",
+		"(Ljava/lang/String;Landroid/net/Uri;I)V",
+		QJniObject::fromString(QStringLiteral("com.android.systemui")).object(),
+		lUri.object(),
+		cFlagGrantReadUriPermission);
+
+	QJniObject lClipboardService = QJniObject::getStaticObjectField< jstring >(
+		"android/content/Context",
+		"CLIPBOARD_SERVICE");
+	QJniObject lClipboardManager = lContext.callObjectMethod(
+		"getSystemService",
+		"(Ljava/lang/String;)Ljava/lang/Object;",
+		lClipboardService.object());
+	if (!lClipboardManager.isValid())
+	{
+		qWarning() << "copyJpegBytesToAndroidClipboard: failed to acquire ClipboardManager";
+		return false;
+	}
+
+	lClipboardManager.callMethod< void >(
+		"setPrimaryClip",
+		"(Landroid/content/ClipData;)V",
+		lClipData.object());
+
+	QJniEnvironment lEnv;
+	if (lEnv.checkAndClearExceptions())
+	{
+		qWarning() << "copyJpegBytesToAndroidClipboard: JNI exception occurred while setting primary clip";
+		return false;
+	}
+
+	return true;
+}
+
+bool copyImageToAndroidClipboard(const QImage& pImage)
+{
+	if (pImage.isNull())
+	{
+		qWarning() << "copyImageToAndroidClipboard: input image is null";
+		return false;
+	}
+
+	QByteArray lJpegBytes;
+	QBuffer lBuffer(&lJpegBytes);
+	if (!lBuffer.open(QIODevice::WriteOnly))
+	{
+		qWarning() << "copyImageToAndroidClipboard: failed to open memory buffer for JPEG encoding";
+		return false;
+	}
+
+	constexpr int cJpegQuality = 90;
+	if (!pImage.save(&lBuffer, "JPG", cJpegQuality))
+	{
+		qWarning() << "copyImageToAndroidClipboard: failed to encode QImage to JPEG";
+		return false;
+	}
+	lBuffer.close();
+
+	return copyJpegBytesToAndroidClipboard(lJpegBytes);
+}
+
+#endif // Q_OS_ANDROID
 
 /********************************************************************************/
 
@@ -86,6 +267,31 @@ void ESImageViewerQuickItem::cancelAllDownloadRequests()
 
 /********************************************************************************/
 
+void ESImageViewerQuickItem::copyImageToClipboard()
+{
+	if (mImage && mImage->getImage())
+	{
+		bool hasHighResImage = mImage->mOriginalImageDownloadRequest && !mImage->mOriginalImageDownloadRequest->getDownloadedImage().isNull();
+#ifdef Q_OS_ANDROID
+		if (hasHighResImage && mImage->getExif().mOrientation == ESExifOrientation::UpperLeft)
+		{
+			copyJpegBytesToAndroidClipboard(mImage->mOriginalImageDownloadRequest->getDownloadedImage());
+		}
+		else
+		{
+			QImage lImage = loadDownloadedImage(mImage);
+			if (lImage.isNull())
+				lImage = *mImage->getImage().get();
+
+			copyImageToAndroidClipboard(lImage);
+		}
+
+#endif // Q_OS_ANDROID
+	}
+}
+
+/********************************************************************************/
+
 void ESImageViewerQuickItem::startNextOriginalImageDownloadRequest()
 {
 	if(mCurrentOriginalImageDownloadRequest || mOriginalDownloadRequests.empty())
@@ -147,6 +353,38 @@ void ESImageViewerQuickItem::startNextOriginalImageDownloadRequest()
 
 /********************************************************************************/
 
+QImage ESImageViewerQuickItem::loadDownloadedImage(std::shared_ptr<ESImage> pImage)
+{
+	QImage lResult;
+	if (pImage && pImage->mOriginalImageDownloadRequest && !pImage->mOriginalImageDownloadRequest->getDownloadedImage().isNull())
+	{
+		lResult.loadFromData(pImage->mOriginalImageDownloadRequest->getDownloadedImage(), "JPG");
+		if (pImage->getExif().mOrientation != ESExifOrientation::Unspecified && pImage->getExif().mOrientation != ESExifOrientation::UpperLeft)
+		{
+			QTransform lTransform;
+			switch (pImage->getExif().mOrientation)
+			{
+			case ESExifOrientation::UpperRight:
+				lTransform.rotate(90);
+				break;
+			case ESExifOrientation::LowerRight:
+				lTransform.rotate(180);
+				break;
+			case ESExifOrientation::LowerLeft:
+				lTransform.rotate(270);
+				break;
+			default:
+				break;
+			}
+			lResult = lResult.transformed(lTransform, Qt::SmoothTransformation);
+		}
+	}
+
+	return lResult;
+}
+
+/********************************************************************************/
+
 /*virtual*/ QSGNode* ESImageViewerQuickItem::updatePaintNode(QSGNode* pOldNode, UpdatePaintNodeData* /*pData*/) /*override*/
 {
 	QSGSimpleTextureNode* lNode = static_cast<QSGSimpleTextureNode*>(pOldNode);
@@ -163,26 +401,7 @@ void ESImageViewerQuickItem::startNextOriginalImageDownloadRequest()
 		QImage lDownloadedImage;
 		if (lHasHighResImage)
 		{
-			lDownloadedImage.loadFromData(lRequest->getDownloadedImage(), "JPG");
-			if (lESImage->getExif().mOrientation != ESExifOrientation::Unspecified && lESImage->getExif().mOrientation != ESExifOrientation::UpperLeft)
-			{
-				QTransform lTransform;
-				switch (lESImage->getExif().mOrientation)
-				{
-				case ESExifOrientation::UpperRight:
-					lTransform.rotate(90);
-					break;
-				case ESExifOrientation::LowerRight:
-					lTransform.rotate(180);
-					break;
-				case ESExifOrientation::LowerLeft:
-					lTransform.rotate(270);
-					break;
-				default:
-					break;
-				}
-				lDownloadedImage = lDownloadedImage.transformed(lTransform, Qt::SmoothTransformation);
-			}
+			lDownloadedImage = loadDownloadedImage(lESImage);
 		}
 		const QImage* lImage = lHasHighResImage ? &lDownloadedImage : lESImage->getImage().get();
 
